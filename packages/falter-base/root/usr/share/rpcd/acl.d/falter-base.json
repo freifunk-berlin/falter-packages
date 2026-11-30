@@ -1,9 +1,10 @@
 {
-  "unauthenticated": {
-    "read": {
+  "falter": {
+    "description": "TODO",
+    "write": {
       "ubus": {
-        "falter": ["status"]
-      }
-    }
-  }
+        "falter": [ "setConfig", "getConfig" ],
+      },
+    },
+  },
 }
