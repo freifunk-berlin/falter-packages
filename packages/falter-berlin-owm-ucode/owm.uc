@@ -271,6 +271,12 @@ function build_json_data() {
 		let v = uci.get('freifunk', 'contact', contact_keys[i]);
 		if (v) json_data.freifunk.contact[contact_keys[i]] = v;
 	}
+	let contacts = uci.get('freifunk', 'contact', 'contact');
+	if (contacts) {
+		if (type(contacts) == 'array')
+			contacts = join(' ', filter(contacts, (v) => length(v)));
+		if (contacts) json_data.freifunk.contact.mail = contacts;
+	}
 	for (let i = 0; i < length(community_keys); i++) {
 		let v = uci.get('freifunk', 'community', community_keys[i]);
 		if (v) json_data.freifunk.community[community_keys[i]] = v;
