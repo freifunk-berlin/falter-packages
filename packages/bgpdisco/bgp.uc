@@ -411,7 +411,7 @@ function cb_hold() {
 }
 
 function cb_readable() {
-  let chunk = sock.recv(65536);
+  let chunk = sock.recv(MAX_MSG_LEN);
   if (chunk == null)
     return down(sprintf('receive failed: %s', sock.error()));
   if (chunk == '')
