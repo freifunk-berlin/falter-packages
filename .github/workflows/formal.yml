@@ -28,21 +28,19 @@ jobs:
         run: |
           # shellcheck disable=SC1091
 
-          source .github/workflows/ci_helpers.sh
-
           RET=0
           for commit in $(git rev-list HEAD ^origin/"$BRANCH"); do
-              info "=== Checking commit '$commit'"
+              echo "=== Checking commit '$commit'"
               if git show --format='%P' -s "$commit" | grep -qF ' '; then
-                  err "Pull request should not include merge commits"
+                  echo "Pull request should not include merge commits"
                   RET=1
               fi
 
               subject="$(git show -s --format=%s "$commit")"
               if echo "$subject" | grep -q -e '^[0-9A-Za-z,+/_-]\+: ' -e '^Revert '; then
-                  success "Commit subject line seems ok ($subject)"
+                  echo "Commit subject line seems ok ($subject)"
               else
-                  err "Commit subject line MUST start with '<package name>: ' ($subject)"
+                  echo "Commit subject line MUST start with '<package name>: ' ($subject)"
                   RET=1
               fi
           done
