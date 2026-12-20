@@ -41,10 +41,11 @@ let fast_peer_syncs = 0;
 let peer_removal_pending = false;
 let peer_removal_due = false;
 
-// ip -> attribute 250: what the plugins provide, and what bird sent us
+// Our own IPs: ip -> attribute 250 data provided by the plugins
 let local_data = {};
+// Remote IPs: ip -> attribute 250 data bird sent in the current session
 let remote_data = {};
-// IPs in remote_data that bird did not send again in the current session
+// Remote data from an earlier session that bird has not sent again yet
 let stale = {};
 // bird has sent its whole table in the current session
 let rib_complete = false;
@@ -151,12 +152,18 @@ function run_handlers() {
     }
   }
 
-  // bird does not send our own routes back to us, and our IPs are ours
+  // Merge the three sources into one: current remote data, stale remote data
+  // from before the reconnect that bird has not sent again, and our own local
+  // data that bird does not send back to us.
+  // local_data always wins, then remote_data, then stale.
+  for (let ip, attr in local_data)
+    add(ip, attr);
   for (let ip, attr in remote_data)
     if (!(ip in local_data))
       add(ip, attr);
-  for (let ip, attr in local_data)
-    add(ip, attr);
+  for (let ip, attr in stale)
+    if (!(ip in remote_data) && !(ip in local_data))
+      add(ip, attr);
 
   handlers_last_run = now_ms();
   plugins.handle_data(parsed_data);
@@ -188,8 +195,6 @@ function purge_stale() {
   if (length(stale) == 0)
     return;
   INFO('Dropping data of %d IPs that bird did not send again', length(stale));
-  for (let ip in stale)
-    delete remote_data[ip];
   stale = {};
   data_changed();
 }
@@ -275,9 +280,15 @@ function cb_bgp_up() {
   DBG('cb_bgp_up()');
   // bird sends its whole table now. What we have from an earlier session
   // stays until bird had the time to learn it again.
-  stale = {};
-  for (let ip in remote_data)
-    stale[ip] = true;
+  // Move the current remote data to stale; handlers do not run while syncing.
+  if (length(stale) == 0) {
+    stale = remote_data;
+  } else {
+    // A reconnect during the grace period keeps what is already stale
+    for (let ip, attr in remote_data)
+      stale[ip] = attr;
+  }
+  remote_data = {};
   synced_families = {};
   rib_complete = false;
   syncing = true;
@@ -296,10 +307,18 @@ function cb_bgp_down() {
 }
 
 function cb_bgp_route(ip, attr) {
-  delete stale[ip];
+  // A route bird sends again is no longer stale
+  let was_stale = (ip in stale);
+  if (was_stale)
+    delete stale[ip];
+
   if (attr == null) {
-    if (!(ip in remote_data))
+    if (!(ip in remote_data)) {
+      // A stale route that bird now withdraws
+      if (was_stale)
+        data_changed();
       return;
+    }
     delete remote_data[ip];
   } else {
     if (remote_data[ip] == attr)
