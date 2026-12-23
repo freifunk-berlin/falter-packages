@@ -1,0 +1,67 @@
+#!/usr/bin/env ucode
+
+import { load_profiles } from 'snmp-scraper';
+import { expand_targets, create_tracker, sample_all, summarize_tracker } from 'snmp-scraper.tracker';
+import { print_target_ports, render_dashboard, render_summary } from 'snmp-scraper.ui';
+
+let list_mode = false;
+let interval = 2;
+let community = 'public';
+let targets = [];
+
+for (let i = 0; i < length(ARGV); i++) {
+	let a = ARGV[i];
+	if (a == '--list' || a == '-l') {
+		list_mode = true;
+	} else if ((a == '-i' || a == '--interval') && i + 1 < length(ARGV)) {
+		interval = +ARGV[++i];
+	} else if ((a == '-c' || a == '--community') && i + 1 < length(ARGV)) {
+		community = ARGV[++i];
+	} else if (a == '-h' || a == '--help') {
+		print("Usage:\n");
+		print("  snmpmon '<host[:iface_or_peer|*]>' ['<host2[:iface_or_peer|*]>' ...] [-i interval_sec] [-c community]\n");
+		print("  snmpmon --list <host> [host2 ...] [-c community]\n");
+		exit(0);
+	} else if (substr(a, 0, 1) != '-') {
+		let colon = index(a, ':');
+		push(targets, colon > 0
+			? { host: substr(a, 0, colon), iface: substr(a, colon + 1) }
+			: { host: a, iface: null });
+	}
+}
+
+if (length(targets) == 0) {
+	warn("Usage: snmpmon '<host[:iface_or_peer|*]>' [...] [-i interval_sec] [-c community] | --list <host>\n");
+	exit(1);
+}
+
+let profiles = load_profiles('/etc/snmp-scraper');
+if (!profiles) {
+	warn("Failed to load profiles from /etc/snmp-scraper\n");
+	exit(1);
+}
+
+if (list_mode) {
+	print_target_ports(targets, profiles, community);
+	exit(0);
+}
+
+let resolved_targets = expand_targets(targets, profiles, { community, timeout_ms: 1500 });
+if (length(resolved_targets) == 0) {
+	warn("No valid targets to monitor.\n");
+	exit(1);
+}
+
+let running = true;
+signal('INT', () => { running = false; });
+
+let states = create_tracker(resolved_targets, 40);
+
+while (running) {
+	let samples = sample_all(states, profiles, { community, timeout_ms: 1500 });
+	if (!running) break;
+	render_dashboard(samples, interval);
+	sleep(interval * 1000);
+}
+
+render_summary(summarize_tracker(states));
