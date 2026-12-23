@@ -1,0 +1,49 @@
+#!/usr/bin/env ucode
+
+import { load_profiles, scrape } from 'snmp-scraper';
+
+let host = null;
+let community = 'public';
+let force_profile = null;
+let timeout_ms = 1500;
+let debug = false;
+
+for (let i = 0; i < length(ARGV); i++) {
+	let arg = ARGV[i];
+	if (arg == '-d' || arg == '--debug') {
+		debug = true;
+	} else if ((arg == '-c' || arg == '--community') && i + 1 < length(ARGV)) {
+		community = ARGV[++i];
+	} else if ((arg == '-p' || arg == '--profile') && i + 1 < length(ARGV)) {
+		force_profile = ARGV[++i];
+	} else if ((arg == '-t' || arg == '--timeout') && i + 1 < length(ARGV)) {
+		timeout_ms = +ARGV[++i];
+	} else if (arg == '-h' || arg == '--help') {
+		print("Usage: snmpscrape <host> [-c community] [-p profile] [-t timeout_ms] [-d]\n");
+		exit(0);
+	} else if (!host && substr(arg, 0, 1) != '-') {
+		host = arg;
+	}
+}
+
+if (!host) {
+	warn("Usage: snmpscrape <host> [-c community] [-p profile] [-t timeout_ms] [-d]\n");
+	exit(1);
+}
+
+let profiles = load_profiles('/etc/snmp-scraper');
+if (!profiles) {
+	warn("Failed to load profiles from /etc/snmp-scraper\n");
+	exit(1);
+}
+
+let res = scrape(host, profiles, {
+	community,
+	profile: force_profile,
+	timeout_ms,
+	debug
+});
+
+printf("%.2J\n", res);
+if (res.error)
+	exit(1);

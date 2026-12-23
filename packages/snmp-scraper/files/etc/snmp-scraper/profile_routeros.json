@@ -1,0 +1,38 @@
+{
+  "priority": 40,
+  "model_oids": [
+    ".1.3.6.1.4.1.14988.1.1.7.9.0"
+  ],
+  "model_name_oids": [
+    ".1.3.6.1.4.1.14988.1.1.7.8.0"
+  ],
+  "firmware_oids": [
+    ".1.3.6.1.4.1.14988.1.1.4.4.0"
+  ],
+  "detect": {
+    "oid_prefixes": [".1.3.6.1.4.1.14988"],
+    "descr_regex": "routeros"
+  },
+  "metrics": [
+    { "name": "sys_uptime", "table": false, "scale": 1.15740740741e-07, "oids": [".1.3.6.1.2.1.1.3.0"] },
+    { "name": "temp", "table": false, "scale": 0.1, "oids": [".1.3.6.1.4.1.14988.1.1.3.10.0", ".1.3.6.1.4.1.14988.1.1.3.11.0"] },
+    { "name": "if_oper_status", "table": true, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "oids": [".1.3.6.1.2.1.2.2.1.8"] },
+    { "name": "if_speed", "table": true, "scale": 1000, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "oids": [".1.3.6.1.2.1.31.1.1.1.15"] },
+    { "name": "if_tx_errors", "table": true, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "oids": [".1.3.6.1.2.1.2.2.1.20"] },
+    { "name": "if_rx_errors", "table": true, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "oids": [".1.3.6.1.2.1.2.2.1.14"] },
+    { "name": "if_tx_bytes", "table": true, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "omit_zero": true, "oids": [".1.3.6.1.2.1.31.1.1.1.10"] },
+    { "name": "if_rx_bytes", "table": true, "label_oid": ".1.3.6.1.2.1.2.2.1.2", "label_exclude_regex": "^lo", "omit_zero": true, "oids": [".1.3.6.1.2.1.31.1.1.1.6"] },
+    {
+      "name": "poe_port_status",
+      "table": true,
+      "label_oid": ".1.3.6.1.4.1.14988.1.1.15.1.1.2",
+      "value_map": {
+        "1": 1, "2": 2, "3": 3,
+        "4": 4, "5": 4, "6": 4, "7": 4, "8": 4, "9": 4, "10": 4,
+        "11": 2, "12": 4, "13": 4
+      },
+      "oids": [".1.3.6.1.4.1.14988.1.1.15.1.1.3"]
+    },
+    { "name": "poe_port_power", "table": true, "scale": 0.1, "label_oid": ".1.3.6.1.4.1.14988.1.1.15.1.1.2", "omit_zero": true, "oids": [".1.3.6.1.4.1.14988.1.1.15.1.1.5"] }
+  ]
+}

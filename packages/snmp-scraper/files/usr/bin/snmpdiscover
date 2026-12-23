@@ -1,0 +1,69 @@
+#!/usr/bin/env ucode
+
+import { load_profiles, discover } from 'snmp-scraper';
+import { print_table } from 'snmp-scraper.ui';
+
+let community = 'public';
+let iface = null;
+let timeout_ms = 1500;
+let debug = false;
+let json_mode = false;
+
+for (let i = 0; i < length(ARGV); i++) {
+	let arg = ARGV[i];
+	if (arg == '-j' || arg == '--json') {
+		json_mode = true;
+	} else if (arg == '-d' || arg == '--debug') {
+		debug = true;
+	} else if ((arg == '-c' || arg == '--community') && i + 1 < length(ARGV)) {
+		community = ARGV[++i];
+	} else if ((arg == '-i' || arg == '--iface') && i + 1 < length(ARGV)) {
+		iface = ARGV[++i];
+	} else if ((arg == '-t' || arg == '--timeout') && i + 1 < length(ARGV)) {
+		timeout_ms = +ARGV[++i];
+	} else if (arg == '-h' || arg == '--help') {
+		print("Usage: snmpdiscover [-c community] [-i iface] [-t timeout_ms] [-j] [-d]\n");
+		exit(0);
+	}
+}
+
+let profiles = load_profiles('/etc/snmp-scraper');
+if (!profiles) {
+	warn("Failed to load profiles from /etc/snmp-scraper\n");
+	exit(1);
+}
+
+let found = discover({
+	profiles,
+	community,
+	iface,
+	timeout_ms,
+	debug
+});
+
+if (type(found) == 'object' && found.error) {
+	warn(sprintf("Discovery error: %s\n", found.error));
+	exit(1);
+}
+
+if (json_mode) {
+	printf("%.2J\n", found);
+	exit(0);
+}
+
+if (length(found) == 0) {
+	print("No SNMP-enabled devices found.\n");
+	exit(0);
+}
+
+let rows = map(found, item => [
+	item.ip,
+	join('/', item.snmp_versions || []),
+	item.profile || '-'
+]);
+
+print_table(
+	["IP ADDRESS", "SNMP", "PROFILE"],
+	rows,
+	sprintf("Total: %d device%s", length(found), length(found) == 1 ? "" : "s")
+);
