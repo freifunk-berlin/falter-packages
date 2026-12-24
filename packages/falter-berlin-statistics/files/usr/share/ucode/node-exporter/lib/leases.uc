@@ -38,6 +38,7 @@ function get_leases() {
 	let result = [];
 	let data = split(trim(readfile("/tmp/dhcp.leases")), "\n");
 	for (let line in data) {
+		if (!line) continue;
 		let fields = split(line, " ");
 		push(result, fields[2]);
 		count++;
@@ -63,4 +64,4 @@ for (let n in networks) {
 	network_percent( {network: n}, (1.0 * networks[n].count) / networks[n].size);
 }
 
-counter("node_dhcpleases_leases")(null, count);
+gauge("node_dhcpleases_leases")(null, count);
