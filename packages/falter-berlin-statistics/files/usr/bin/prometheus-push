@@ -34,6 +34,9 @@ while true; do
 
         # start background process to gather ping stats
         /usr/bin/pingbot &
+
+        # start background process to gather snmp stats
+        /usr/bin/snmpclientbot &
     fi
 
     sleep "$INTERVAL"
