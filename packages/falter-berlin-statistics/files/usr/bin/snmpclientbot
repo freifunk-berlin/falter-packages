@@ -1,0 +1,247 @@
+#!/usr/bin/env ucode
+
+import { readfile, writefile, mkdir, lsdir, rename, unlink, stat } from 'fs';
+import * as uci from 'uci';
+import * as uloop from 'uloop';
+import { load_profiles, scrape, discover } from 'snmp-scraper';
+
+let input_file = '/tmp/snmpdevs.json';
+let out_dir = '/tmp/snmpclientbot';
+let profiles_dir = '/etc/snmp-scraper';
+let community = 'public';
+let timeout_ms = 1500;
+let max_jobs = 16;
+let debug = false;
+
+for (let i = 0; i < length(ARGV); i++) {
+	let arg = ARGV[i];
+	if (arg == '-d' || arg == '--debug') {
+		debug = true;
+	} else if ((arg == '-i' || arg == '--input') && i + 1 < length(ARGV)) {
+		input_file = ARGV[++i];
+	} else if ((arg == '-o' || arg == '--out-dir') && i + 1 < length(ARGV)) {
+		out_dir = rtrim(ARGV[++i], '/');
+	} else if ((arg == '-c' || arg == '--community') && i + 1 < length(ARGV)) {
+		community = ARGV[++i];
+	} else if ((arg == '-t' || arg == '--timeout') && i + 1 < length(ARGV)) {
+		timeout_ms = +ARGV[++i];
+	} else if ((arg == '-j' || arg == '--jobs') && i + 1 < length(ARGV)) {
+		max_jobs = +ARGV[++i];
+	} else if (arg == '-h' || arg == '--help') {
+		print("Usage: snmpclientbot [-i /tmp/snmpdevs.json] [-o /tmp/snmpclientbot] [-c community] [-t timeout_ms] [-j max_jobs] [-d]\n");
+		exit(0);
+	}
+}
+
+if (max_jobs < 1)
+	max_jobs = 1;
+
+// Read UCI settings from prometheus-push.snmp
+let disabled = false;
+let discovery_enabled = true;
+let discovery_refresh = 3600;
+let static_hosts = [];
+
+let uci_ctx = uci.cursor();
+if (uci_ctx) {
+	let disabled_opt = uci_ctx.get('prometheus-push', 'snmp', 'disabled');
+	if (disabled_opt != null) {
+		let norm = lc(trim(sprintf("%s", disabled_opt)));
+		if (norm == '1' || norm == 'true' || norm == 'yes' || norm == 'on') {
+			disabled = true;
+		}
+	}
+
+	if (!disabled) {
+		let disc_opt = uci_ctx.get('prometheus-push', 'snmp', 'discover');
+		if (disc_opt != null) {
+			let norm = lc(trim(sprintf("%s", disc_opt)));
+			if (norm == '0' || norm == 'false' || norm == 'no' || norm == 'off') {
+				discovery_enabled = false;
+			}
+		}
+
+		let val = uci_ctx.get('prometheus-push', 'snmp', 'discovery_refresh');
+		if (val != null && length(trim(sprintf("%s", val))) > 0) {
+			discovery_refresh = +val;
+		}
+
+		let hosts_opt = uci_ctx.get('prometheus-push', 'snmp', 'hosts');
+		if (type(hosts_opt) == 'array') {
+			static_hosts = hosts_opt;
+		} else if (type(hosts_opt) == 'string' && length(trim(hosts_opt)) > 0) {
+			static_hosts = split(trim(hosts_opt), /\s+/);
+		}
+	}
+}
+
+if (disabled) {
+	if (debug) warn("SNMP scraping disabled via UCI (prometheus-push.snmp.disabled=true)\n");
+	exit(0);
+}
+
+let profiles = load_profiles(profiles_dir);
+if (!profiles) {
+	warn(sprintf("Failed to load profiles from %s\n", profiles_dir));
+	exit(1);
+}
+
+let devs = [];
+
+if (discovery_enabled) {
+	let in_stat = stat(input_file);
+	let now = time();
+	let needs_discovery = !in_stat || (now - in_stat.mtime) >= discovery_refresh;
+
+	if (needs_discovery) {
+		if (debug) {
+			warn(sprintf("Refreshing %s (%s)\n", input_file,
+				!in_stat ? "file does not exist" : sprintf("age %ds >= %ds", now - in_stat.mtime, discovery_refresh)));
+		}
+
+		let found = discover({
+			profiles,
+			community,
+			timeout_ms,
+			debug
+		});
+
+		if (type(found) == 'object' && found.error) {
+			warn(sprintf("Discovery error: %s\n", found.error));
+			if (!in_stat && length(static_hosts) == 0)
+				exit(1);
+		} else if (type(found) == 'array') {
+			let tmp_in = sprintf("%s.tmp.%d", input_file, clock(true)[1]);
+			if (writefile(tmp_in, sprintf("%.2J\n", found)) == null || !rename(tmp_in, input_file)) {
+				warn(sprintf("Failed to write discovery file %s\n", input_file));
+				unlink(tmp_in);
+				if (!in_stat && length(static_hosts) == 0)
+					exit(1);
+			}
+		}
+	}
+
+	let raw_devs = readfile(input_file);
+	if (raw_devs) {
+		try {
+			let parsed = json(raw_devs);
+			if (type(parsed) == 'array')
+				devs = parsed;
+		} catch (e) {
+			warn(sprintf("Invalid JSON in %s: %s\n", input_file, e));
+		}
+	} else if (length(static_hosts) == 0) {
+		warn(sprintf("Failed to read %s\n", input_file));
+		exit(1);
+	}
+} else if (debug) {
+	warn("SNMP discovery disabled via UCI (prometheus-push.snmp.discover=false)\n");
+}
+
+if (!stat(out_dir)) {
+	if (!mkdir(out_dir, 0755)) {
+		warn(sprintf("Failed to create output directory %s\n", out_dir));
+		exit(1);
+	}
+}
+
+function sanitize_name(raw) {
+	let s = trim(sprintf("%s", raw));
+	s = replace(s, /[^A-Za-z0-9._-]+/g, '_');
+	s = replace(s, /^\.+/, '');
+	return length(s) > 0 ? s : null;
+}
+
+// Build deduplicated queue of discovered targets + UCI static hosts
+let queue = [];
+let seen_targets = {};
+
+for (let entry in devs) {
+	if (type(entry) != 'object' || !entry.ip)
+		continue;
+	if (!entry.profile) {
+		if (debug) warn(sprintf("Skipping %s (no profile)\n", entry.ip));
+		continue;
+	}
+	if (!seen_targets[entry.ip]) {
+		seen_targets[entry.ip] = true;
+		push(queue, { host: entry.ip, profile: entry.profile });
+	}
+}
+
+for (let h in static_hosts) {
+	let host = trim(sprintf("%s", h));
+	if (length(host) == 0 || seen_targets[host])
+		continue;
+	seen_targets[host] = true;
+	// Explicit UCI hosts have profile: null so scrape() auto-detects their profile
+	push(queue, { host, profile: null });
+}
+
+let updated_files = {};
+let active = 0;
+
+if (length(queue) > 0) {
+	uloop.init();
+
+	let spawn_next;
+	spawn_next = () => {
+		while (active < max_jobs && length(queue) > 0) {
+			let target = shift(queue);
+			let marker = sprintf("%s/.done.%s.%d", out_dir, sanitize_name(target.host), clock(true)[1]);
+			active++;
+
+			let worker_code = sprintf(
+				"import { writefile, rename, unlink } from 'fs'; " +
+				"import { load_profiles, scrape } from 'snmp-scraper'; " +
+				"let profiles = load_profiles(%J); " +
+				"let res = scrape(%J, profiles, { community: %J, profile: %J, timeout_ms: %d, debug: %s }); " +
+				"if (!res || res.error) { warn(sprintf('Failed to scrape %%s: %%s\\n', %J, res ? res.error : 'unknown error')); exit(1); } " +
+				"let s = trim(sprintf('%%s', res.hostname ?? %J)); " +
+				"s = replace(s, /[^A-Za-z0-9._-]+/g, '_'); " +
+				"s = replace(s, /^\\.+/, ''); " +
+				"if (!length(s)) exit(1); " +
+				"let fn = s + '.json'; " +
+				"let tmp = sprintf('%%s/.%%s.tmp.%%d', %J, s, clock(true)[1]); " +
+				"if (writefile(tmp, sprintf('%%.2J\\n', res)) == null) exit(1); " +
+				"if (!rename(tmp, %J + '/' + fn)) { unlink(tmp); exit(1); } " +
+				"writefile(%J, fn);",
+				profiles_dir, target.host, community, target.profile, timeout_ms, debug ? 'true' : 'false',
+				target.host, target.host, out_dir, out_dir, marker
+			);
+
+			uloop.process('/usr/bin/ucode', [ '-e', worker_code ], null, (rc) => {
+				if (rc == 0) {
+					let fn = readfile(marker);
+					if (fn)
+						updated_files[trim(fn)] = true;
+				}
+				unlink(marker);
+				active--;
+				if (length(queue) > 0) {
+					spawn_next();
+				} else if (active == 0) {
+					uloop.end();
+				}
+			});
+		}
+	};
+
+	spawn_next();
+	uloop.run();
+	uloop.done();
+}
+
+// Delete any stale .json files in out_dir that were not updated in this run
+let existing = lsdir(out_dir);
+if (existing) {
+	for (let file in existing) {
+		if (!match(file, /\.json$/))
+			continue;
+		if (!exists(updated_files, file)) {
+			let stale_path = out_dir + '/' + file;
+			if (debug) warn(sprintf("Removing stale file %s\n", stale_path));
+			unlink(stale_path);
+		}
+	}
+}
