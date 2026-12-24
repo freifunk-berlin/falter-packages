@@ -38,6 +38,7 @@ function get_leases() {
 	let result = [];
 	let data = split(trim(readfile("/tmp/dhcp.leases")), "\n");
 	for (let line in data) {
+		if (!line) continue;
 		let fields = split(line, " ");
 		push(result, fields[2]);
 		count++;
