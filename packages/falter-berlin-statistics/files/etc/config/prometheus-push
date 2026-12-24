@@ -11,3 +11,8 @@ config statistics 'ping'
 	list server 'ping.berlin.freifunk.net'
 	list server '194.150.168.168'
 	list server '2620:fe::fe'
+
+config statistics 'snmp'
+	option disabled '0'
+	option discover '1'
+	option discovery_refresh '3600'
