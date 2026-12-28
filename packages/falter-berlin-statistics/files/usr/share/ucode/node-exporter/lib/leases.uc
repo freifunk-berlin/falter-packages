@@ -64,4 +64,4 @@ for (let n in networks) {
 	network_percent( {network: n}, (1.0 * networks[n].count) / networks[n].size);
 }
 
-gauge("node_dhcpleases_leases")(null, count);
+counter("node_dhcpleases_leases")(null, count);
