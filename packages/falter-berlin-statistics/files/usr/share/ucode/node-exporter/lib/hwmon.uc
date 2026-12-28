@@ -1,4 +1,4 @@
-# This is a copy of upstreams prometheus-node-exporter-ucode/files/extra/hwmon.uc as this change is only in snapshot as 12.2026
+// This is a copy of upstreams prometheus-node-exporter-ucode/files/extra/hwmon.uc as this change is only in snapshot as 12.2026
 
 const metric_chip_names = gauge("node_hwmon_chip_names", "Annotation metric for human-readable chip names");
 const metric_sensor_label = gauge("node_hwmon_sensor_label", "Label for given chip and sensor");
